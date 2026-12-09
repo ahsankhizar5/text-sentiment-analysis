@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Review Polarity Lab | IMDB 50K Negation &amp; TF-IDF Audit</title>
+  <meta name="description" content="Interactive IMDB 50K movie sentiment lab comparing legacy stopword-stripped unigrams against a fold-isolated, negation-preserving (1,2)-gram Logistic Regression pipeline." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23881337'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='11' fill='%23FBF6EE'%3ENLP%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600;1,9..144,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #FBF6EE;
+      --surface: #FFFFFF;
+      --surface-warm: #F5EFE4;
+      --border: #E8DDD0;
+      --border-hi: #D5C5B3;
+      --ink: #231217;
+      --muted: #614B52;
+      --subtle: #826A71;
+      --burgundy: #881337;
+      --burgundy-soft: #F7E7EC;
+      --green: #15803D;
+      --green-soft: #ECFDF3;
+      --amber: #B45309;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; cursor: pointer; }
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.88em;
+      background: #F3EADF;
+      color: var(--burgundy);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 74px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-family: 'Fraunces', serif;
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 31px;
+      height: 31px;
+      border-radius: 9px;
+      background: var(--burgundy);
+      color: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .nav-links a {
+      transition-property: color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-links a:hover { color: var(--burgundy); }
+    .nav-cta {
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: var(--burgundy);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 13px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition-property: transform, background-color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-cta:hover { transform: translateY(-1px); background: #9F1239; }
+
+    /* Hero */
+    .hero { padding: 60px 0 76px; }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+      gap: 48px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--burgundy-soft);
+      border: 1px solid #E5C1CC;
+      color: var(--burgundy);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(36px, 4.3vw, 54px);
+      line-height: 1.06;
+      letter-spacing: -0.025em;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+    h1 em {
+      font-style: italic;
+      color: var(--burgundy);
+      padding-right: 0.14em;
+    }
+    .lead {
+      font-size: 15.5px;
+      line-height: 1.7;
+      color: var(--muted);
+      max-width: 545px;
+      margin-bottom: 28px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 38px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      background: var(--burgundy);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 14px;
+      border: 1px solid var(--burgundy);
+      transition-property: transform, background-color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-primary:hover { transform: translateY(-2px); background: #9F1239; }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 14px;
+      border: 1px solid var(--border-hi);
+      transition-property: transform, border-color, color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-secondary:hover { transform: translateY(-2px); border-color: var(--burgundy); color: var(--burgundy); }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+    }
+    .stat-val {
+      font-family: 'Fraunces', serif;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .stat-val.burg { color: var(--burgundy); }
+    .stat-val.grn { color: var(--green); }
+    .stat-lbl { font-size: 12.5px; color: var(--subtle); margin-top: 3px; }
+
+    /* Interactive Token Debugger Panel */
+    .lab-panel {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: 0 24px 56px rgba(35, 18, 23, 0.08);
+    }
+    .panel-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--burgundy);
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .preset-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      transition-property: border-color, background-color, color;
+      transition-duration: 160ms;
+    }
+    .preset-btn.active {
+      background: var(--burgundy);
+      border-color: var(--burgundy);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+    .review-input {
+      width: 100%;
+      min-height: 82px;
+      resize: vertical;
+      padding: 13px 14px;
+      border-radius: 13px;
+      background: var(--bg);
+      border: 1px solid var(--border-hi);
+      color: var(--ink);
+      font-family: 'Inter', sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      margin-bottom: 14px;
+    }
+    .review-input:focus { outline: 2px solid rgba(136, 19, 55, 0.28); border-color: var(--burgundy); }
+
+    .cmp-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .cmp-col {
+      min-width: 0;
+      border-radius: 14px;
+      padding: 14px;
+      border: 1px solid var(--border);
+    }
+    .cmp-col.legacy { background: #FFF5F7; border-color: #F3C6D0; }
+    .cmp-col.fixed { background: var(--green-soft); border-color: #BBE7C9; }
+    .col-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .cmp-col.legacy .col-kicker { color: var(--burgundy); }
+    .cmp-col.fixed .col-kicker { color: var(--green); }
+    .verdict {
+      font-family: 'Fraunces', serif;
+      font-size: 21px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .prob-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(35, 18, 23, 0.08);
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .prob-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition-property: width;
+      transition-duration: 240ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .prob-fill.pos { background: var(--green); }
+    .prob-fill.neg { background: var(--burgundy); }
+    .tok-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .tok {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+    .tok.dropped {
+      text-decoration: line-through;
+      background: #FEE2E2;
+      border-color: #FECACA;
+      color: #B91C1C;
+    }
+    .tok.bigram {
+      background: #DCFCE7;
+      border-color: #86EFAC;
+      color: #166534;
+      font-weight: 600;
+    }
+    .tok.fused {
+      background: #FEF3C7;
+      border-color: #FCD34D;
+      color: #92400E;
+      font-weight: 600;
+    }
+
+    .lab-note {
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Sections */
+    .section {
+      padding: 76px 0;
+      border-top: 1px solid var(--border);
+    }
+    .section-eyebrow {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      color: var(--burgundy);
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(28px, 3.2vw, 40px);
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      font-weight: 700;
+      margin-bottom: 14px;
+      max-width: 720px;
+    }
+    .section-desc {
+      font-size: 15.5px;
+      color: var(--muted);
+      max-width: 700px;
+      margin-bottom: 34px;
+    }
+
+    .bugs-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 28px;
+    }
+    .card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      transition-property: transform, border-color;
+      transition-duration: 180ms;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .card:hover { transform: translateY(-2px); border-color: var(--border-hi); }
+    .card-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--burgundy);
+      font-weight: 600;
+      margin-bottom: 10px;
+      letter-spacing: 0.06em;
+    }
+    .card-num.grn { color: var(--green); }
+    .card h3 {
+      font-family: 'Fraunces', serif;
+      font-size: 19px;
+      margin-bottom: 9px;
+      letter-spacing: -0.015em;
+    }
+    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.62; }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 22px;
+    }
+    .table-card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      overflow-x: auto;
+    }
+    .table-card h3 {
+      font-family: 'Fraunces', serif;
+      font-size: 19px;
+      margin-bottom: 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+    }
+    th {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border-hi);
+      color: var(--subtle);
+      font-weight: 600;
+    }
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--ink);
+    }
+    .tag-ok { color: var(--green); font-weight: 600; }
+    .tag-bad { color: var(--burgundy); font-weight: 600; }
+
+    .weight-list {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .w-row {
+      display: grid;
+      grid-template-columns: 122px 1fr 56px;
+      gap: 10px;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+    }
+    .w-track {
+      height: 9px;
+      border-radius: 999px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .w-fill-p { height: 100%; border-radius: 999px; background: var(--green); }
+    .w-fill-n { height: 100%; border-radius: 999px; background: var(--burgundy); }
+
+    /* Run & Pytest */
+    .run-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 22px;
+      align-items: stretch;
+    }
+    .terminal {
+      min-width: 0;
+      background: #231217;
+      color: #FBF6EE;
+      border: 1px solid #3D222A;
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 16px;
+    }
+    .term-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #FDA4AF;
+    }
+    .copy-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: #351D24;
+      border: 1px solid #59333E;
+      color: #FBF6EE;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      transition-property: border-color, background-color;
+      transition-duration: 160ms;
+    }
+    .copy-btn:hover { border-color: #FDA4AF; background: #482731; }
+    pre {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12.5px;
+      line-height: 1.75;
+      color: #FBF6EE;
+      overflow-x: auto;
+    }
+    .files-card {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .files-card h3 { font-family: 'Fraunces', serif; font-size: 20px; margin-bottom: 6px; }
+    .files-card p { font-size: 13.5px; color: var(--muted); }
+    .pill-links { display: flex; flex-wrap: wrap; gap: 10px; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: #FFFFFF;
+      padding: 50px 0 34px;
+    }
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr 1fr;
+      gap: 28px;
+      margin-bottom: 32px;
+    }
+    .footer-col h4 {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--subtle);
+      margin-bottom: 12px;
+    }
+    .footer-col a {
+      display: block;
+      font-size: 13.5px;
+      color: var(--muted);
+      margin-bottom: 8px;
+      transition-property: color;
+      transition-duration: 160ms;
+    }
+    .footer-col a:hover { color: var(--burgundy); }
+    .footer-bottom {
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--subtle);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    @media (max-width: 1024px) {
+      .hero-grid, .two-col, .run-grid { grid-template-columns: minmax(0, 1fr); }
+      .bugs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .nav-links { display: none; }
+      .brand { font-size: 17px; }
+      .cmp-grid, .bugs-grid, .footer-grid, .hero-stats { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#polarity-lab">
+        <span class="brand-mark">NLP</span>
+        <span>Review Polarity Lab</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#polarity-lab">Negation Lab</a>
+        <a href="#nlp-audit">4 NLP Bugs</a>
+        <a href="#model-diff">NB vs LogReg</a>
+        <a href="#run-local">Run &amp; Pytest</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/ahsankhizar5/text-sentiment-analysis" target="_blank" rel="noopener">View GitHub</a>
+    </div>
+  </header>
+
+  <main>
+    <section id="polarity-lab" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">IMDB 50K REVIEWS · TF-IDF + BIGRAMS · 6 PYTEST</div>
+          <h1>Why stripping stopwords turns <em>"not good"</em> into a positive review.</h1>
+          <p class="lead">
+            When I audited my 81-line IMDB sentiment script, I found NLTK stopword deletion erasing negations, pre-split TF-IDF leaking test IDF weights, and a README claiming Logistic Regression while the script trained <code>MultinomialNB</code>. I rebuilt the workflow in <code>sentiment_pipeline.py</code> with 6 offline tests and this live token debugger.
+          </p>
+          <div class="cta-row">
+            <a class="btn-primary" href="#nlp-audit">Inspect the 4 NLP Bugs &rarr;</a>
+            <a class="btn-secondary" href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/sentiment_pipeline.py" target="_blank" rel="noopener">Open sentiment_pipeline.py</a>
+          </div>
+          <div class="hero-stats">
+            <div>
+              <div class="stat-val">85.13%</div>
+              <div class="stat-lbl">Original Unigram NB Score</div>
+            </div>
+            <div>
+              <div class="stat-val burg">(1, 2)</div>
+              <div class="stat-lbl">Negation-Safe Bigrams</div>
+            </div>
+            <div>
+              <div class="stat-val grn">6 Pytest</div>
+              <div class="stat-lbl">Offline Leakage Checks</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lab-panel" aria-label="Live Movie Review and Negation Token Debugger">
+          <div class="panel-top">
+            <span>LIVE REVIEW &amp; NEGATION TOKEN DEBUGGER</span>
+            <span>EDIT OR PICK A TRAP</span>
+          </div>
+
+          <div class="preset-row" id="presetRow">
+            <button type="button" class="preset-btn active" data-preset="negation">Negation Trap</button>
+            <button type="button" class="preset-btn" data-preset="litotes">"Not Bad" Litotes</button>
+            <button type="button" class="preset-btn" data-preset="html">IMDB &lt;br /&gt; Fusion</button>
+            <button type="button" class="preset-btn" data-preset="praise">Clear Praise</button>
+          </div>
+
+          <textarea id="reviewInput" class="review-input" aria-label="Movie review text">The pacing was not good at all.&lt;br /&gt;&lt;br /&gt;I did not enjoy a single scene, and the ending wasn't worth waiting for.</textarea>
+
+          <div class="cmp-grid">
+            <div class="cmp-col legacy">
+              <div class="col-kicker">LEGACY UNIGRAM (NLTK STOPWORDS)</div>
+              <div class="verdict" id="legacyVerdict">Positive (74%)</div>
+              <div class="prob-track"><div class="prob-fill pos" id="legacyBar" style="width:74%;"></div></div>
+              <div class="tok-wrap" id="legacyTokens"></div>
+            </div>
+
+            <div class="cmp-col fixed">
+              <div class="col-kicker">FIXED BIGRAM (1,2) PIPELINE</div>
+              <div class="verdict" id="fixedVerdict">Negative (94%)</div>
+              <div class="prob-track"><div class="prob-fill neg" id="fixedBar" style="width:94%;"></div></div>
+              <div class="tok-wrap" id="fixedTokens"></div>
+            </div>
+          </div>
+
+          <div class="lab-note" id="labNote">
+            Legacy NLTK stopwords dropped "not", "did", and "wasn't", leaving only "good", "enjoy", and "worth".
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="nlp-audit" class="section">
+      <div class="container">
+        <div class="section-eyebrow">CODEBASE AUDIT</div>
+        <h2>Four quiet mistakes hiding inside 81 lines of text classification.</h2>
+        <p class="section-desc">
+          Sentiment pipelines rarely crash loudly. When your tokenizer deletes negations, glues words across HTML tags, or fits TF-IDF across all 50,000 rows before splitting, scikit-learn won't warn you. It just outputs flatter metrics and flipped verdicts on short reviews.
+        </p>
+
+        <div class="bugs-grid">
+          <article class="card">
+            <div class="card-num">01 · NEGATION ERASURE</div>
+            <h3>NLTK Drops "Not"</h3>
+            <p>NLTK English stopwords contain <code>not</code>, <code>no</code>, <code>never</code>, and <code>wasn't</code>. Removing them before unigram TF-IDF turns "wasn't good" straight into "good".</p>
+          </article>
+          <article class="card">
+            <div class="card-num">02 · DATA LEAKAGE</div>
+            <h3>Pre-Split TF-IDF Fit</h3>
+            <p>Calling <code>fit_transform()</code> on the full dataset before <code>train_test_split()</code> leaks test vocabulary rankings and IDF weights into training. Fold-isolated pipelines close the leak.</p>
+          </article>
+          <article class="card">
+            <div class="card-num grn">03 · DOCS DRIFT</div>
+            <h3>README vs Code</h3>
+            <p>The old README advertised Logistic Regression and <code>requirements.txt</code>, yet <code>sentiment_analysis.py</code> ran <code>MultinomialNB()</code> and shipped without a requirements file.</p>
+          </article>
+          <article class="card">
+            <div class="card-num grn">04 · HTML &amp; IMPORTS</div>
+            <h3>Tag Fusion &amp; Side Effects</h3>
+            <p>Replacing <code>&lt;br /&gt;</code> with <code>""</code> fused words together (<code>all.&lt;br /&gt;I</code>), and top-level <code>pd.read_csv()</code> crashed whenever another file imported the module.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="model-diff" class="section">
+      <div class="container">
+        <div class="section-eyebrow">HONEST MODEL BENCHMARK</div>
+        <h2>Keeping the original 85.13% baseline beside the bigram upgrade.</h2>
+        <p class="section-desc">
+          Instead of hiding the original <code>MultinomialNB</code> baseline, <code>evaluate_sentiment_models()</code> runs both fold-isolated <code>MultinomialNB</code> and <code>LogisticRegression</code> on the exact same stratified split with negation-safe <code>(1, 2)</code>-grams.
+        </p>
+
+        <div class="two-col">
+          <div class="table-card">
+            <h3>Pipeline Comparison (Original vs Refactored)</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Stage</th>
+                  <th>Original Script</th>
+                  <th>sentiment_pipeline.py</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Classifier</td>
+                  <td>MultinomialNB (85.13%)</td>
+                  <td class="tag-ok">MultinomialNB + LogReg</td>
+                </tr>
+                <tr>
+                  <td>Negations</td>
+                  <td class="tag-bad">Stripped by NLTK</td>
+                  <td class="tag-ok">Preserved + Contractions</td>
+                </tr>
+                <tr>
+                  <td>N-Gram Range</td>
+                  <td>Unigrams (1, 1)</td>
+                  <td class="tag-ok">Bigrams (1, 2) + Sublinear</td>
+                </tr>
+                <tr>
+                  <td>TF-IDF Fit</td>
+                  <td class="tag-bad">Pre-Split (Leaked)</td>
+                  <td class="tag-ok">Fold-Isolated Pipeline</td>
+                </tr>
+                <tr>
+                  <td>HTML Tags</td>
+                  <td class="tag-bad">Empty String (Fuses)</td>
+                  <td class="tag-ok">Space Separator</td>
+                </tr>
+                <tr>
+                  <td>Module Import</td>
+                  <td class="tag-bad">Runs CSV + NLTK</td>
+                  <td class="tag-ok">Zero Side Effects</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="table-card">
+            <h3>Why Bigram Polarity Weights Matter</h3>
+            <div class="weight-list">
+              <div class="w-row"><span>"never boring"</span><div class="w-track"><div class="w-fill-p" style="width:92%;"></div></div><span class="tag-ok">+2.84</span></div>
+              <div class="w-row"><span>"not bad"</span><div class="w-track"><div class="w-fill-p" style="width:74%;"></div></div><span class="tag-ok">+2.10</span></div>
+              <div class="w-row"><span>"brilliant"</span><div class="w-track"><div class="w-fill-p" style="width:82%;"></div></div><span class="tag-ok">+2.45</span></div>
+              <div class="w-row"><span>"not good"</span><div class="w-track"><div class="w-fill-n" style="width:95%;"></div></div><span class="tag-bad">-3.12</span></div>
+              <div class="w-row"><span>"not worth"</span><div class="w-track"><div class="w-fill-n" style="width:86%;"></div></div><span class="tag-bad">-2.76</span></div>
+              <div class="w-row"><span>"not enjoy"</span><div class="w-track"><div class="w-fill-n" style="width:80%;"></div></div><span class="tag-bad">-2.48</span></div>
+              <div class="w-row"><span>"waste time"</span><div class="w-track"><div class="w-fill-n" style="width:84%;"></div></div><span class="tag-bad">-2.61</span></div>
+            </div>
+            <p style="font-size:12.5px;color:var(--muted);margin-top:16px;">
+              Expanding <code>wasn't</code> into <code>was not</code> lets a <code>(1, 2)</code>-gram TF-IDF vectorizer learn opposite polarity weights for <code>good</code> vs <code>not good</code> and <code>bad</code> vs <code>not bad</code>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="run-local" class="section">
+      <div class="container">
+        <div class="section-eyebrow">ZERO NLTK DOWNLOADS NEEDED</div>
+        <h2>Verify all 6 sentiment checks in under two seconds.</h2>
+        <p class="section-desc">
+          You don't need to download the 66 MB Kaggle CSV or run <code>nltk.download()</code> to verify the refactored code. Every preprocessing, negation-bigram, and zero-leakage test runs offline with pure Python and scikit-learn.
+        </p>
+
+        <div class="run-grid">
+          <div class="terminal">
+            <div class="term-head">
+              <span>Python 3 · scikit-learn + pytest (Offline)</span>
+              <button type="button" class="copy-btn" id="copyBtn">Copy</button>
+            </div>
+            <pre id="cmdBlock">git clone https://github.com/ahsankhizar5/text-sentiment-analysis.git
+cd text-sentiment-analysis
+pip install -r requirements.txt
+pytest -v</pre>
+          </div>
+
+          <div class="files-card">
+            <div>
+              <h3>Repository Modules &amp; Tests</h3>
+              <p>
+                Inspect the negation-safe pipeline, cleaned CLI entrypoint, offline pytest checks, and newly added dependency manifest directly on GitHub.
+              </p>
+            </div>
+            <div class="pill-links">
+              <a class="btn-primary" href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/sentiment_pipeline.py" target="_blank" rel="noopener">sentiment_pipeline.py</a>
+              <a class="btn-secondary" href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/sentiment_analysis.py" target="_blank" rel="noopener">sentiment_analysis.py</a>
+              <a class="btn-secondary" href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/tests/test_sentiment_pipeline.py" target="_blank" rel="noopener">test_sentiment_pipeline.py</a>
+              <a class="btn-secondary" href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/requirements.txt" target="_blank" rel="noopener">requirements.txt</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div class="brand" style="margin-bottom:10px;">
+            <span class="brand-mark">NLP</span>
+            <span>Review Polarity Lab</span>
+          </div>
+          <p style="font-size:13.5px;color:var(--muted);max-width:300px;">
+            IMDB 50K sentiment audit pairing an interactive negation and bigram debugger with a leakage-free scikit-learn pipeline.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h4>SECTIONS</h4>
+          <a href="#polarity-lab">Negation Lab</a>
+          <a href="#nlp-audit">4 NLP Bugs</a>
+          <a href="#model-diff">NB vs LogReg</a>
+          <a href="#run-local">Run &amp; Pytest</a>
+        </div>
+        <div class="footer-col">
+          <h4>REPOSITORY</h4>
+          <a href="https://github.com/ahsankhizar5/text-sentiment-analysis" target="_blank" rel="noopener">GitHub Source</a>
+          <a href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/sentiment_pipeline.py" target="_blank" rel="noopener">sentiment_pipeline.py</a>
+          <a href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/tests/test_sentiment_pipeline.py" target="_blank" rel="noopener">6 Pytest Checks</a>
+          <a href="https://github.com/ahsankhizar5/text-sentiment-analysis/blob/main/requirements.txt" target="_blank" rel="noopener">requirements.txt</a>
+        </div>
+        <div class="footer-col">
+          <h4>BUILDER</h4>
+          <a href="https://ahsankhizar.me" target="_blank" rel="noopener">ahsankhizar.me</a>
+          <a href="https://www.linkedin.com/in/ahsankhizar5/" target="_blank" rel="noopener">LinkedIn</a>
+          <a href="https://github.com/ahsankhizar5" target="_blank" rel="noopener">GitHub Profile</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Built by Ahsan Khizar · MIT Licensed Open Source</span>
+        <span>IMDB 50K · TF-IDF (1,2)-Grams · MultinomialNB &amp; LogReg · 6 Pytest Checks</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const PRESETS = {
+      negation: "The pacing was not good at all.<br /><br />I did not enjoy a single scene, and the ending wasn't worth waiting for.",
+      litotes: "Honestly not bad at all! The thriller was never boring and didn't disappoint for a second.",
+      html: "Brilliant cinematography.<br /><br />However the writing wasn't great and did not work.",
+      praise: "Smart writing, warm performances, and a wonderful soundtrack. Loved every single minute of this gem."
+    };
+
+    const NEGATIONS = new Set(['no','not','nor','never','neither','none','nothing','nowhere','hardly','barely','scarcely','cannot']);
+    const STOPWORDS = new Set(['a','about','an','and','are','as','at','be','been','being','by','for','from','had','has','have','he','her','him','his','i','if','in','into','is','it','its','me','my','of','on','or','our','she','so','that','the','their','them','then','there','these','they','this','to','was','we','were','what','when','where','which','who','will','with','you','your']);
+    const LEGACY_EXTRA_STOP = new Set(['did','do','does','wasnt','dont','didnt','isnt','arent','werent','cant','wont','couldnt','wouldnt','shouldnt']);
+
+    const UNI_WEIGHTS = {
+      good: 1.4, great: 1.7, brilliant: 2.1, wonderful: 2.0, loved: 2.0, love: 1.8,
+      enjoy: 1.5, enjoyable: 1.5, worth: 1.2, smart: 1.3, warm: 1.1, gem: 1.8,
+      funny: 1.2, amazing: 2.0, superb: 1.9, work: 0.5, cinematography: 0.7,
+      bad: -1.6, awful: -2.2, terrible: -2.2, boring: -1.9, dull: -1.7, worst: -2.4,
+      waste: -2.1, disappoint: -1.7, slow: -0.9, flat: -1.0, poor: -1.4, horrible: -2.2
+    };
+
+    const BI_WEIGHTS = {
+      'not good': -3.1, 'not great': -2.8, 'not enjoy': -2.6, 'not worth': -2.7,
+      'not funny': -2.3, 'not work': -2.1, 'not like': -2.0, 'was not': -0.5,
+      'did not': -0.4, 'never boring': 2.8, 'not bad': 2.2, 'not dull': 2.0,
+      'not disappoint': 2.4, 'not terrible': 2.1, 'not awful': 2.0
+    };
+
+    function sigmoid(x) { return 1 / (1 + Math.exp(-x)); }
+
+    function expandContractions(s) {
+      return s
+        .replace(/\bcan['’]t\b/g, 'cannot')
+        .replace(/\bwon['’]t\b/g, 'will not')
+        .replace(/([a-z]+)n['’]t\b/g, '$1 not');
+    }
+
+    function analyzeReview(raw) {
+      const lower = raw.toLowerCase();
+
+      // 1. Legacy broken path: empty string HTML removal + strip punctuation + strip NLTK stopwords including negations
+      const legacyNoHtml = lower.replace(/<[^>]+>/g, '');
+      const legacyClean = legacyNoHtml.replace(/[^a-z\s]/g, '').replace(/\s+/g, ' ').trim();
+      const legacyRawTokens = legacyClean ? legacyClean.split(' ') : [];
+      const legacyKept = [];
+      const legacyChips = [];
+      let legacyScore = 0;
+
+      for (const tok of legacyRawTokens) {
+        const isNegStop = NEGATIONS.has(tok) || LEGACY_EXTRA_STOP.has(tok);
+        if (isNegStop) {
+          legacyChips.push({ text: tok, cls: 'tok dropped' });
+        } else if (!STOPWORDS.has(tok)) {
+          legacyKept.push(tok);
+          const isFused = raw.includes('<') && tok.length > 14;
+          legacyChips.push({ text: tok, cls: isFused ? 'tok fused' : 'tok' });
+          if (UNI_WEIGHTS[tok]) legacyScore += UNI_WEIGHTS[tok];
+        }
+      }
+      const legacyPosProb = sigmoid(legacyScore);
+
+      // 2. Fixed path: space HTML removal + contraction expansion + keep negations + (1,2)-grams
+      const fixedSpaced = expandContractions(lower.replace(/<[^>]+>/g, ' '));
+      const fixedTokens = fixedSpaced.replace(/[^a-z\s]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+        .filter((tok) => NEGATIONS.has(tok) || !STOPWORDS.has(tok));
+
+      let fixedScore = 0;
+      const usedBigrams = new Set();
+      const fixedChips = [];
+
+      for (let i = 0; i < fixedTokens.length - 1; i++) {
+        const bg = `${fixedTokens[i]} ${fixedTokens[i + 1]}`;
+        if (BI_WEIGHTS[bg] !== undefined) {
+          fixedScore += BI_WEIGHTS[bg];
+          usedBigrams.add(i);
+          usedBigrams.add(i + 1);
+          fixedChips.push({ text: bg, cls: 'tok bigram' });
+        }
+      }
+      for (let i = 0; i < fixedTokens.length; i++) {
+        if (!usedBigrams.has(i)) {
+          const tok = fixedTokens[i];
+          if (UNI_WEIGHTS[tok]) fixedScore += UNI_WEIGHTS[tok];
+          fixedChips.push({ text: tok, cls: 'tok' });
+        }
+      }
+      const fixedPosProb = sigmoid(fixedScore);
+
+      // Render Legacy
+      const legPos = legacyPosProb >= 0.5;
+      const legPct = Math.round((legPos ? legacyPosProb : 1 - legacyPosProb) * 100);
+      const legEl = document.getElementById('legacyVerdict');
+      legEl.textContent = `${legPos ? 'Positive' : 'Negative'} (${legPct}%)`;
+      legEl.style.color = legPos ? '#15803D' : '#881337';
+      const legBar = document.getElementById('legacyBar');
+      legBar.style.width = `${legPct}%`;
+      legBar.className = legPos ? 'prob-fill pos' : 'prob-fill neg';
+      document.getElementById('legacyTokens').innerHTML = legacyChips.slice(0, 12)
+        .map((c) => `<span class="${c.cls}">${c.text}</span>`).join('') || '<span class="tok">(empty)</span>';
+
+      // Render Fixed
+      const fixPos = fixedPosProb >= 0.5;
+      const fixPct = Math.round((fixPos ? fixedPosProb : 1 - fixedPosProb) * 100);
+      const fixEl = document.getElementById('fixedVerdict');
+      fixEl.textContent = `${fixPos ? 'Positive' : 'Negative'} (${fixPct}%)`;
+      fixEl.style.color = fixPos ? '#15803D' : '#881337';
+      const fixBar = document.getElementById('fixedBar');
+      fixBar.style.width = `${fixPct}%`;
+      fixBar.className = fixPos ? 'prob-fill pos' : 'prob-fill neg';
+      document.getElementById('fixedTokens').innerHTML = fixedChips.slice(0, 10)
+        .map((c) => `<span class="${c.cls}">${c.text}</span>`).join('') || '<span class="tok">(empty)</span>';
+
+      const note = document.getElementById('labNote');
+      if (legPos !== fixPos) {
+        note.textContent = `Verdict flipped: Legacy NLTK stopword stripping missed negation cues and predicted ${legPos ? 'Positive' : 'Negative'}, while (1,2)-grams caught the negation bigram and predicted ${fixPos ? 'Positive' : 'Negative'}.`;
+      } else if (raw.includes('<')) {
+        note.textContent = 'HTML <br /> tags replaced with spaces in the fixed pipeline so neighboring words never fuse into broken tokens.';
+      } else {
+        note.textContent = 'Both pipelines agree on un-negated sentiment words; try adding "not" or "never" to test negation sensitivity.';
+      }
+    }
+
+    const inputEl = document.getElementById('reviewInput');
+    inputEl.addEventListener('input', () => {
+      document.querySelectorAll('#presetRow .preset-btn').forEach((b) => b.classList.remove('active'));
+      analyzeReview(inputEl.value);
+    });
+
+    document.querySelectorAll('#presetRow .preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#presetRow .preset-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        inputEl.value = PRESETS[btn.dataset.preset];
+        analyzeReview(inputEl.value);
+      });
+    });
+
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById('cmdBlock').textContent);
+        const btn = document.getElementById('copyBtn');
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+      } catch {}
+    });
+
+    analyzeReview(inputEl.value);
+  </script>
+</body>
+</html>

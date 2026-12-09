@@ -1,119 +1,67 @@
-# 🎭 Text Sentiment Analysis
+# Text Sentiment Analysis (IMDB 50K Negation & TF-IDF Lab)
 
-A machine learning pipeline to classify IMDB movie reviews as **positive** or **negative** using NLP preprocessing, TF-IDF vectorization, and a Logistic Regression model.
+**Live Interactive Lab:** [ahsankhizar5.github.io/text-sentiment-analysis](https://ahsankhizar5.github.io/text-sentiment-analysis/)
 
----
+![Review Polarity Lab Preview](docs/sentiment-hero.png)
 
-## 🧠 Overview
+I originally built an 81-line IMDB movie review classifier using NLTK, TF-IDF, and Naive Bayes that scored **85.13% accuracy** (`85%` F1) on Kaggle's 50,000-review dataset. When I came back to audit the repo, I didn't expect four textbook NLP mistakes hiding inside those 81 lines and the old README.
 
-This project builds a **text sentiment analysis** model using the [IMDB Reviews Dataset](https://www.kaggle.com/datasets/lakshmi25npathi/imdb-dataset-of-50k-movie-reviews). The pipeline involves preprocessing, vectorization, training, evaluation, and live prediction.
+I didn't want to hide them. I've rebuilt the workflow cleanly in `sentiment_pipeline.py`, cleaned up `sentiment_analysis.py` so importing it won't crash on missing CSV files, checked in the missing `requirements.txt`, written 6 offline `pytest` checks, and built the browser debugger above so you can test negation traps yourself.
 
----
+## Four Real NLP Bugs I Found and Fixed
 
-## 📁 Dataset
+1. **NLTK Stopword Removal Erased Negations**
+   NLTK's English stopword list includes `not`, `no`, `nor`, `never`, and `wasn't`. Stripping apostrophes before tokenizing and dropping stopwords turned `"wasn't good, did not enjoy"` into `"good enjoy"`, which flipped negative reviews positive. Now `clean_review_text()` expands negative contractions (`wasn't` to `was not`) and keeps every negation word intact for `(1, 2)`-gram TF-IDF.
+2. **Pre-Split TF-IDF Data Leakage**
+   My original script ran `vectorizer.fit_transform(df['clean_review'])` across all 50,000 rows before calling `train_test_split()`. That leaked test vocabulary rankings and IDF weights into training, and it didn't stratify the split either. Now `evaluate_sentiment_models()` splits with `stratify=y` first and fits `TfidfVectorizer` strictly inside an `sklearn.pipeline.Pipeline`.
+3. **README vs Classifier Mismatch & Missing `requirements.txt`**
+   My old README promised Logistic Regression and told readers to run `pip install -r requirements.txt`, even though `sentiment_analysis.py` actually trained `MultinomialNB()` and no `requirements.txt` existed. I've put both `MultinomialNB` and `LogisticRegression` side by side inside `build_sentiment_pipelines()`, and I've checked in `requirements.txt`.
+4. **HTML `<br />` Word Fusion & Module Import Crashes**
+   Replacing `<br /><br />` with an empty string glued neighboring words together (`"cinematography.<br />However"` became `"cinematographyhowever"`), and top-level `nltk.download()` plus `pd.read_csv()` ran whenever anyone imported the file. Now HTML tags become spaces and CLI training stays strictly inside `if __name__ == "__main__":`.
 
-This project uses the **IMDB Reviews Dataset**:
+## Baseline vs Refactored Pipeline
 
-➡️ [Download from Kaggle](https://www.kaggle.com/datasets/lakshmi25npathi/imdb-dataset-of-50k-movie-reviews)
+| Dimension | Original `sentiment_analysis.py` | Refactored `sentiment_pipeline.py` |
+| :--- | :--- | :--- |
+| **Models** | `MultinomialNB` (`85.13%` accuracy, `85%` F1) | Both `MultinomialNB` and `LogisticRegression` |
+| **Negation Handling** | Dropped by NLTK stopwords | Preserved + contraction expansion (`wasn't` to `was not`) |
+| **N-Gram Range** | Unigrams `(1, 1)` | Bigrams `(1, 2)` with `sublinear_tf=True` |
+| **TF-IDF Fitting** | Pre-split across full dataset (leaked) | Fold-isolated inside `sklearn.pipeline.Pipeline` |
+| **HTML Cleaning** | Replaced with `""` (fuses words) | Replaced with `" "` (clean token boundaries) |
+| **Offline Verification** | Required 66 MB CSV + NLTK download | `6` fast offline `pytest` checks |
 
-Steps:
-1. Download and extract the dataset.
-2. Rename or ensure the file is named `IMDB_Dataset.csv`.
-3. Place it in the project root directory.
+## Run Offline Tests Locally
 
-> ⚠️ The dataset is not included in the repo due to GitHub file size limits.
+You don't need to download `IMDB_Dataset.csv` or run `nltk.download()` just to verify HTML spacing, negation bigrams, and zero-leakage fitting:
 
----
-
-## 🛠️ Tech Stack
-
-- Python 3
-- Pandas
-- Scikit-learn
-- NLTK
-- TF-IDF Vectorizer
-- Logistic Regression
-
----
-
-## 🚀 Features
-
-- Clean and normalize text using NLP techniques
-- Convert reviews into numerical features using TF-IDF
-- Train and evaluate a logistic regression model
-- Save trained model and vectorizer for reuse
-- Predict sentiment of custom reviews in real-time
-
----
-
-## 📊 Results
-
-| Metric    | Score |
-|-----------|-------|
-| Accuracy  | 85.13% |
-| F1-Score  | 85%   |
-
----
-
-## 📦 Project Structure
-
+```bash
+git clone https://github.com/ahsankhizar5/text-sentiment-analysis.git
+cd text-sentiment-analysis
+pip install -r requirements.txt
+pytest -v
 ```
 
-text-sentiment-analysis/
-├── IMDB\_Dataset.csv
-├── sentiment\_analysis.py
-├── sentiment\_model.pkl
-├── tfidf\_vectorizer.pkl
-└── README.md
+If you'd like to train on the full 50,000-review dataset, download `IMDB_Dataset.csv` from [Kaggle IMDB 50K Movie Reviews](https://www.kaggle.com/datasets/lakshmi25npathi/imdb-dataset-of-50k-movie-reviews), place it in the project root, and run:
 
-````
+```bash
+python sentiment_analysis.py
+```
 
----
-
-## ▶️ Getting Started
-
-1. Clone the repo  
-   ```bash
-   git clone https://github.com/ahsankhizar5/text-sentiment-analysis.git
-   cd text-sentiment-analysis
-   ````
-
-2. Install dependencies
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. Run the script
-
-   ```bash
-   python sentiment_analysis.py
-   ```
-
-4. Enter your own review for live prediction!
-
----
-
-## 📌 Example
+## Project Structure
 
 ```text
-📝 Try your own review:
-Enter a movie review: this seems to be bad one
-Predicted Sentiment: Negative 😞
+text-sentiment-analysis/
+├── sentiment_pipeline.py           # Negation-safe cleaner, fold-isolated TF-IDF (1,2) pipelines, evaluator
+├── sentiment_analysis.py           # Side-effect-free CLI trainer and live review predictor
+├── tests/
+│   └── test_sentiment_pipeline.py  # 6 offline pytest checks (HTML, negations, leakage, bigram lift)
+├── docs/
+│   ├── index.html                  # Live Review Polarity & Negation Token Debugger (GitHub Pages)
+│   └── sentiment-hero.png          # Verified desktop preview screenshot
+├── requirements.txt
+└── README.md
 ```
 
----
+## License & Author
 
-## 📑 License
-
-MIT License
-
----
-
-## 🤝 Contact
-
-For queries or collaboration, feel free to reach out:
-**Ahsan Khizar**
-[GitHub](https://github.com/ahsankhizar5) — [LinkedIn](https://linkedin.com/in/ahsankhizar5)
-
-> “Code is not just about solving problems. It’s about building trust, clarity, and real-world impact — one line at a time.”> — *Ahsan Khizar*
+MIT Licensed. Built by [Ahsan Khizar](https://ahsankhizar.me) ([LinkedIn](https://www.linkedin.com/in/ahsankhizar5/) · [GitHub](https://github.com/ahsankhizar5)).
